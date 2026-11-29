@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight } from "lucide-react";
@@ -14,10 +14,25 @@ export function SubjectShowcase() {
   const [selectedId, setSelectedId] = useState(MONTESSORI_AREAS[0].id);
   const sectionRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const scrollTriggerRef = useRef<ScrollTrigger | null>(null);
+  const lastScrollIdxRef = useRef<number>(0);
+  const isScrollLockedRef = useRef<boolean>(false);
+  const lockTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeIdx = MONTESSORI_AREAS.findIndex((a) => a.id === selectedId);
   const safeIdx = activeIdx >= 0 ? activeIdx : 0;
   const activeArea = MONTESSORI_AREAS[safeIdx];
+
+  const lockScrollTemporarily = useCallback((durationMs: number) => {
+    isScrollLockedRef.current = true;
+    if (lockTimeoutRef.current) {
+      clearTimeout(lockTimeoutRef.current);
+    }
+    lockTimeoutRef.current = setTimeout(() => {
+      isScrollLockedRef.current = false;
+      lockTimeoutRef.current = null;
+    }, durationMs);
+  }, []);
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -31,7 +46,7 @@ export function SubjectShowcase() {
     const mm = gsap.matchMedia();
 
     mm.add("(min-width: 768px)", () => {
-      ScrollTrigger.create({
+      const st = ScrollTrigger.create({
         trigger: section,
         start: "top top",
         end: "+=2400",
@@ -42,16 +57,68 @@ export function SubjectShowcase() {
             MONTESSORI_AREAS.length - 1,
             Math.floor(self.progress * MONTESSORI_AREAS.length)
           );
+
+          if (isScrollLockedRef.current || nextIdx === lastScrollIdxRef.current) {
+            return;
+          }
+
+          lastScrollIdxRef.current = nextIdx;
           const nextId = MONTESSORI_AREAS[nextIdx]?.id;
           if (nextId) {
             setSelectedId((prev) => (prev === nextId ? prev : nextId));
           }
         },
       });
+
+      scrollTriggerRef.current = st;
+
+      return () => {
+        scrollTriggerRef.current = null;
+        st.kill();
+      };
     });
 
-    return () => mm.revert();
+    return () => {
+      if (lockTimeoutRef.current) {
+        clearTimeout(lockTimeoutRef.current);
+      }
+      mm.revert();
+    };
   }, []);
+
+  const handleSelect = useCallback(
+    (idx: number, id: string) => {
+      setSelectedId(id);
+      lastScrollIdxRef.current = idx;
+      lockScrollTemporarily(750);
+
+      const st = scrollTriggerRef.current;
+      if (st && typeof window !== "undefined") {
+        const stepProgress = (idx + 0.5) / MONTESSORI_AREAS.length;
+        const targetY = st.start + (st.end - st.start) * stepProgress;
+        window.scrollTo({
+          top: targetY,
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+        });
+      }
+    },
+    [lockScrollTemporarily]
+  );
+
+  const handleHover = useCallback(
+    (id: string) => {
+      if (typeof window === "undefined") return;
+      if (!window.matchMedia("(min-width: 768px) and (hover: hover)").matches) {
+        return;
+      }
+      lockScrollTemporarily(250);
+      setSelectedId((prev) => (prev === id ? prev : id));
+    },
+    [lockScrollTemporarily]
+  );
 
   useEffect(() => {
     const content = contentRef.current;
@@ -70,7 +137,7 @@ export function SubjectShowcase() {
     >
       <div className="mx-auto max-w-7xl">
         <div className="max-w-2xl mb-12">
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#D96B4F]">
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#182924]/70">
             Five Montessori Disciplines
           </span>
           <h2 className="mt-2 font-serif text-4xl sm:text-5xl text-[#182924] leading-[1.06]">
@@ -95,13 +162,14 @@ export function SubjectShowcase() {
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => setSelectedId(area.id)}
+                  onClick={() => handleSelect(idx, area.id)}
+                  onMouseEnter={() => handleHover(area.id)}
                   className={`group relative w-full text-left py-4 sm:py-5 px-4 transition-colors flex items-center justify-between gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B728] ${
-                    isSelected ? "bg-[#F2EFE6]/70" : "hover:bg-[#F2EFE6]/40"
+                    isSelected ? "bg-[#F2B728]/12" : "hover:bg-[#F2B728]/8"
                   }`}
                 >
                   <span
-                    className={`absolute left-0 top-3 bottom-3 w-1 rounded-full transition-all duration-300 ${
+                    className={`absolute left-0 top-3 bottom-3 w-1 transition-all duration-300 ${
                       isSelected ? "bg-[#F2B728] opacity-100" : "opacity-0"
                     }`}
                     aria-hidden="true"
@@ -110,7 +178,7 @@ export function SubjectShowcase() {
                   <div className="flex items-baseline gap-4 pl-2">
                     <span
                       className={`font-serif text-2xl transition-colors ${
-                        isSelected ? "text-[#D96B4F]" : "text-[#4B5752]"
+                        isSelected ? "text-[#F2B728]" : "text-[#4B5752]"
                       }`}
                     >
                       0{idx + 1}
@@ -128,7 +196,7 @@ export function SubjectShowcase() {
                   <ArrowRight
                     className={`h-4 w-4 shrink-0 transition-transform duration-300 ${
                       isSelected
-                        ? "translate-x-1 text-[#182924]"
+                        ? "translate-x-1 text-[#F2B728]"
                         : "text-[#4B5752]/50 group-hover:translate-x-1 group-hover:text-[#182924]"
                     }`}
                   />
@@ -147,8 +215,14 @@ export function SubjectShowcase() {
               className="grid grid-cols-1 sm:grid-cols-12 gap-8 items-center"
             >
               <div className="sm:col-span-8 space-y-4">
-                <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#D96B4F]">
-                  0{safeIdx + 1} · {activeArea.subtitle}
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-[#182924]/70">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[#F2B728]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    0{safeIdx + 1} · {activeArea.subtitle}
+                  </span>
                 </div>
 
                 <h3 className="font-serif text-3xl sm:text-4xl text-[#182924]">
